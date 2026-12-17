@@ -2,11 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"io"
 	"log"
 	"os"
 	"time"
-	"flag"
 
 	"github.com/osquery/osquery-go"
 )
@@ -24,30 +24,25 @@ type Result struct {
 }
 
 var (
-	socket   = flag.String("socket", "", "Path to the extensions UNIX domain socket")
+	socket = flag.String("socket", "", "Path to the extensions UNIX domain socket")
 )
 
 var logger *log.Logger
 
 func main() {
-    f, err := os.OpenFile("/tmp/osquery_extension.log", os.O_CREATE|os.O_WRONLY, 0644)
+	f, err := os.OpenFile("/tmp/osquery_extension.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		log.Println(err)
 	}
 	defer f.Close()
 
 	logger = log.New(f, "osquery.json_extension", log.LstdFlags)
+	logger.Printf("extension started pid=%d", os.Getpid())
 
 	flag.Parse()
 	if *socket == "" {
 		logger.Fatalln("Missing required --socket argument")
 	}
-
-	client, err := osquery.NewClient(*socket, 10*time.Second)
-	if err != nil {
-		logger.Fatalf("Error creating extension: %s\n", err)
-	}
-	defer client.Close()
 
 	for {
 		query, err := decodeQuery()
@@ -65,8 +60,14 @@ func main() {
 			logger.Println("Exit command received, terminating...")
 			break
 		}
+		client, err := osquery.NewClient(*socket, 60*time.Second)
+		if err != nil {
+			logger.Fatalf("Error connecting to osquery: %v", err)
+		}
 
 		resp, err := client.Query(query.SQL)
+		client.Close()
+
 		if err != nil {
 			logger.Fatalf("Error communicating with osqueryi: %v", err)
 		}
@@ -94,7 +95,7 @@ func parseAndSendResult(respData interface{}) error {
 	result := &Result{
 		Data: respData,
 	}
- 
+
 	// Send Result as JSON
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
